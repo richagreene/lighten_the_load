@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"fmt"
+	"strconv"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -36,10 +37,22 @@ CREATE TABLE IF NOT EXISTS setting (
 	key   TEXT PRIMARY KEY,
 	value TEXT NOT NULL
 );
+
+/* Blocks merge into drafts at assembly and are never materialized as tasks:
+   no state, no plan_date, no roll_count — nothing per-day exists to record,
+   which is the structural half of G9. */
+CREATE TABLE IF NOT EXISTS recurring_block (
+	id           INTEGER PRIMARY KEY AUTOINCREMENT,
+	title        TEXT    NOT NULL,
+	duration_min INTEGER NOT NULL CHECK (duration_min IN (15, 30, 60, 120)),
+	segment      TEXT    NOT NULL CHECK (segment IN ('morning', 'afternoon', 'evening')),
+	weekdays     INTEGER NOT NULL
+);
 `
 
 // settingDefaults is the closed key set (CLAUDE.md data model); keys outside
-// it do not exist.
+// it do not exist. protocol_line/protocol_since are the protocol layer's
+// entire persistent state (Amendment 1, item 11).
 var settingDefaults = map[string]string{
 	"ics_url":        "",
 	"day_start":      "07:00",
@@ -47,6 +60,8 @@ var settingDefaults = map[string]string{
 	"notify_enabled": "",
 	"notify_time":    "",
 	"domains":        "",
+	"protocol_line":  "1",
+	"protocol_since": "",
 }
 
 type Task struct {
@@ -380,6 +395,147 @@ func (s *Store) AdvanceToToday(today string) error {
 		}
 	}
 	return tx.Commit()
+}
+
+type Block struct {
+	ID          int64
+	Title       string
+	DurationMin int
+	Segment     string
+	Weekdays    int
+}
+
+func (s *Store) CreateBlock(title string, durationMin int, segment string, weekdays int) (int64, error) {
+	if title == "" {
+		return 0, fmt.Errorf("empty title")
+	}
+	if !validDuration(durationMin) {
+		return 0, fmt.Errorf("duration %d is not one of the four chips", durationMin)
+	}
+	if !validSegment(segment) {
+		return 0, fmt.Errorf("unknown segment %q", segment)
+	}
+	if weekdays&weekdaysAll == 0 {
+		return 0, fmt.Errorf("block needs at least one weekday")
+	}
+	res, err := s.db.Exec(`
+		INSERT INTO recurring_block (title, duration_min, segment, weekdays)
+		VALUES (?, ?, ?, ?)`, title, durationMin, segment, weekdays&weekdaysAll)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func (s *Store) DeleteBlock(id int64) error {
+	_, err := s.db.Exec(`DELETE FROM recurring_block WHERE id = ?`, id)
+	return err
+}
+
+func (s *Store) ListBlocks() ([]Block, error) {
+	rows, err := s.db.Query(`
+		SELECT id, title, duration_min, segment, weekdays
+		FROM recurring_block ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Block
+	for rows.Next() {
+		var b Block
+		if err := rows.Scan(&b.ID, &b.Title, &b.DurationMin, &b.Segment, &b.Weekdays); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+// BlocksForDay merges blocks into one day's draft at assembly time, grouped
+// by segment. Nothing is written: the same block row serves every day it
+// recurs on.
+func (s *Store) BlocksForDay(date string) (map[string][]Block, error) {
+	d, err := time.Parse(dateLayout, date)
+	if err != nil {
+		return nil, err
+	}
+	bit := 1 << int(d.Weekday())
+	blocks, err := s.ListBlocks()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]Block{}
+	for _, b := range blocks {
+		if b.Weekdays&bit != 0 {
+			out[b.Segment] = append(out[b.Segment], b)
+		}
+	}
+	return out, nil
+}
+
+// BlockMinutes is the day's standing-commitment load for the G4 meter.
+func (s *Store) BlockMinutes(date string) (int, error) {
+	byseg, err := s.BlocksForDay(date)
+	if err != nil {
+		return 0, err
+	}
+	total := 0
+	for _, blocks := range byseg {
+		for _, b := range blocks {
+			total += b.DurationMin
+		}
+	}
+	return total, nil
+}
+
+// ProtocolState returns the active line and its window start, opening the
+// window on first read (the ladder begins the day the layer ships).
+func (s *Store) ProtocolState(today string) (int, string, error) {
+	lineStr, err := s.Setting("protocol_line")
+	if err != nil {
+		return 0, "", err
+	}
+	line, err := strconv.Atoi(lineStr)
+	if err != nil || line < 1 {
+		return 0, "", fmt.Errorf("bad protocol_line %q", lineStr)
+	}
+	since, err := s.Setting("protocol_since")
+	if err != nil {
+		return 0, "", err
+	}
+	if since == "" && line <= len(ladder) {
+		since = today
+		if err := s.SetSetting("protocol_since", since); err != nil {
+			return 0, "", err
+		}
+	}
+	return line, since, nil
+}
+
+// AnswerLine handles the day-15+ affirmation. answeredLine must match the
+// active line, which makes a double-tap (or a stale page) a quiet no-op.
+// Holding establishes the line — materializing its block, if it has one, as
+// a single ordinary recurring_block row — and opens the next line's window.
+// "Give it more time" reopens the window; no penalty, no comment, no record.
+func (s *Store) AnswerLine(answeredLine int, holding bool, today string) error {
+	active, since, err := s.ProtocolState(today)
+	if err != nil {
+		return err
+	}
+	if answeredLine != active || active > len(ladder) || !questionDue(active, since, today) {
+		return nil
+	}
+	if holding {
+		if spec := ladder[active-1].block; spec != nil {
+			if _, err := s.CreateBlock(spec.title, spec.durationMin, spec.segment, spec.weekdays); err != nil {
+				return err
+			}
+		}
+		if err := s.SetSetting("protocol_line", strconv.Itoa(active+1)); err != nil {
+			return err
+		}
+	}
+	return s.SetSetting("protocol_since", today)
 }
 
 // taskByID is a test helper kept in the main package for the loop-logic tests.

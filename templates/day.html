@@ -81,6 +81,32 @@
     font-size: .9rem; color: var(--muted);
   }
   .strip button.cur { color: var(--ink); border-color: var(--muted); }
+  li.block {
+    display: flex; align-items: center; gap: .5rem;
+    padding: .45rem 0 .45rem .6rem; border-bottom: 1px solid var(--line);
+    border-left: 3px solid var(--fill); color: var(--muted);
+  }
+  li.block .title { flex: 1; min-width: 0; }
+  .protoline { color: var(--muted); font-size: .9rem; padding: .6rem 0 0; }
+  .question {
+    display: flex; align-items: center; gap: .5rem; flex-wrap: wrap;
+    padding: .5rem 0 .25rem;
+  }
+  .question p { flex: 1; font-size: .95rem; }
+  .question form { display: contents; }
+  .question button { min-height: 2.5rem; padding: 0 .9rem; font-size: .95rem; }
+  .cue {
+    display: flex; align-items: center; gap: .5rem;
+    background: var(--card); border: 1px solid var(--line); border-radius: .5rem;
+    padding: .5rem .25rem .5rem .75rem; margin-top: .6rem;
+  }
+  .cue span { flex: 1; font-size: .95rem; }
+  .cue input { position: absolute; opacity: 0; pointer-events: none; }
+  .cue label {
+    min-width: 2.75rem; min-height: 2.75rem; display: grid; place-items: center;
+    color: var(--muted); cursor: pointer;
+  }
+  .cue:has(input:checked) { display: none; }
   .capture {
     position: fixed; bottom: 0; left: 0; right: 0;
     background: var(--bg); border-top: 1px solid var(--line);
@@ -125,10 +151,35 @@
   </div>
 </div>
 
+{{if .ActiveLine}}<p class="protoline">Current line: {{.ActiveLine}}</p>{{end}}
+{{if .Question}}
+<div class="question">
+  <p>Is this one holding?</p>
+  <form method="post" action="/line">
+    <input type="hidden" name="line" value="{{.QuestionOn}}">
+    <button name="answer" value="holding">Holding</button>
+    <button name="answer" value="more">Give it more time</button>
+  </form>
+</div>
+{{end}}
+{{range .Cues}}
+<div class="cue">
+  <input type="checkbox" id="cue-{{.Line}}">
+  <span>{{.Sentence}}</span>
+  <label for="cue-{{.Line}}" aria-label="Dismiss">✕</label>
+</div>
+{{end}}
+
 {{range $seg := .Segments}}
 <section>
   <h2>{{$seg.Label}}</h2>
   <ul>
+    {{range $b := $seg.Blocks}}
+    <li class="block">
+      <span class="title">{{$b.Title}}</span>
+      <span class="dur">{{chip $b.DurationMin}}</span>
+    </li>
+    {{end}}
     {{range $t := $seg.Tasks}}
     {{if eq $t.State "done"}}
     <li class="task done">

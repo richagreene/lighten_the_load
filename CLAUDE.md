@@ -184,7 +184,15 @@ Dependency ledger (one sentence each, per build rules):
 - `session(id, date, started_at, last_seen_at)` — the sole user metric; heartbeat
   while visible; inspectable via SQL/plain-text endpoint only.
 - `setting(key, value)` — closed key set: `ics_url`, `day_start`, `day_end`,
-  `notify_enabled`, `notify_time`, `domains`.
+  `notify_enabled`, `notify_time`, `domains`, `protocol_line`, `protocol_since`.
+- The protocol layer has NO table: its entire persistent state is the two
+  settings above (active line number 1–11 or 12=done, window-start date). The
+  ladder itself — line texts, cue sentences and anchors, block specs for
+  stillness/deep work/train — lives in code (`protocol.go`). Established lines'
+  only other footprint is ordinary `recurring_block` rows materialized once at
+  establishment. Nothing per-day, per-line can be written anywhere (G9), and
+  `TestG9SchemaHoldsNoComplianceRecord` locks the schema's table set so a
+  compliance record cannot appear without failing the suite.
 
 Capacity arithmetic: available = (day_end − day_start) − Σ calendar events in the
 waking window; planned = Σ task chips + Σ recurring-block chips that day.
@@ -218,14 +226,36 @@ waking window; planned = Σ task chips + Σ recurring-block chips that day.
   count toward planned (they were part of the day); capture from the tomorrow
   page lands on tomorrow's morning; → always means "one day past the task's own
   date". Settings enforce the closed key set (unknown keys error).
-*(Amendment 1, ratified 2026-07-13, re-sequences everything below M2: new M3 =
-protocol layer, items 11–14, riding on the item-5 recurring-block substrate;
-calendar/ICS moves to M4; pile + cold restart to M5; notification/instrumentation/
-audits to M6, with the audit gates extended to G8/G9. M3 plan pending owner
-approval — update this section when it lands.)*
+*(Amendment 1, ratified 2026-07-13, re-sequenced everything below M2: M3 =
+protocol layer on the item-5 recurring-block substrate; calendar/ICS → M4;
+pile + cold restart → M5; notification/instrumentation/audits → M6 with the
+audit gates extended to G8/G9 and cue push under the amended ceiling.)*
 
-- [ ] **M4 (was M3) — Calendar + recurring blocks**: ICS fetch/cache, events in
-  segments + capacity, nightly assembly of tomorrow. Tests: draft assembly.
+- [x] **M3 — Protocol layer + recurring blocks** (done 2026-07-13, plan approved
+  by owner): item-5 substrate (recurring_block table per data model, merged into
+  drafts at render, counted by the G4 meter, managed on settings) + items 11–14
+  (ladder in code, two-setting state, day-15+ affirmation, cues, block
+  materialization at establishment). → G8 acceptance; G9 acceptance; item 14
+  join; G4 with blocks.
+  Verified: 30 tests green — ladder day-arithmetic (no question ≤ day 14, due
+  day 15+, Holding advances exactly one line, extension reopens window, stale/
+  early answers no-op), cue cap-of-3 with recency priority and windowing, chip
+  law on line blocks, one-time materialization (stillness → 30m morning block),
+  weekday recurrence, and the executable G9 schema lock. Live over HTTP: ladder
+  auto-started at line 1; question appeared at day 16 beside the confirm;
+  more-time/holding/double-tap all behaved; stillness block landed in the draft
+  and meter; cue rendered inside its window with checkbox dismiss (no request,
+  no route, no state); future lines absent from every page; copy and red audits
+  clean; blocks render with zero buttons.
+  Decisions (approved): protocol state = two settings only; chip mappings
+  stillness→30m/deep work→120m (over-reserve protects it)/train→60m MWF,
+  editable as ordinary blocks after establishment; "Give it more time" restarts
+  the full 14-day window; line 1 activated on first run with day_start as the
+  wake anchor; cue eligibility = active line first then most recently
+  established, ≤ 3/day; cue push delivery lands in M6 under the amended
+  ceiling.
+- [ ] **M4 (was M3) — Calendar import**: ICS fetch/cache, events in segments +
+  capacity, nightly assembly of tomorrow. Tests: draft assembly.
   → G1 (hand user the 5-mornings protocol); G4 with real commitments.
 - [ ] **M4 — Pile + cold restart**: weekly pile view, once-weekly surfacing row +
   footer link (both count-free), 7-day-gap fixture proving one-action restart.

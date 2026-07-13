@@ -23,9 +23,14 @@
   nav a { color: var(--muted); text-decoration: none; font-size: .95rem; }
   header { padding: .25rem 0 1rem; }
   header h1 { font-size: 1.15rem; font-weight: 600; }
-  form { display: grid; gap: 1rem; }
-  label { display: grid; gap: .35rem; font-size: .9rem; color: var(--muted); }
-  input {
+  h2 {
+    font-size: .8rem; font-weight: 600; letter-spacing: .08em;
+    text-transform: uppercase; color: var(--muted);
+    padding: 1.5rem 0 .5rem;
+  }
+  form.main, form.addblock { display: grid; gap: 1rem; }
+  label.field { display: grid; gap: .35rem; font-size: .9rem; color: var(--muted); }
+  input[type=time], input[type=text], input:not([type]) {
     font: inherit; color: var(--ink); background: var(--card);
     border: 1px solid var(--line); border-radius: .5rem;
     padding: .55rem .75rem; width: 100%;
@@ -37,22 +42,76 @@
     justify-self: start; padding: 0 1.25rem;
   }
   button:active { background: var(--line); }
+  ul { list-style: none; }
+  li.blockrow {
+    display: flex; align-items: center; gap: .5rem;
+    padding: .45rem 0; border-bottom: 1px solid var(--line);
+  }
+  li.blockrow .title { flex: 1; min-width: 0; }
+  li.blockrow .meta { color: var(--muted); font-size: .85rem; white-space: nowrap; }
+  li.blockrow form { display: contents; }
+  li.blockrow button { min-width: 2.75rem; padding: 0; font-weight: 400; color: var(--ink); }
+  .chips, .segs, .wds { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .chips label, .segs label, .wds label {
+    border: 1px solid var(--line); border-radius: 1rem; background: var(--card);
+    padding: .35rem .8rem; font-size: .9rem; color: var(--muted); cursor: pointer;
+  }
+  .chips input, .segs input, .wds input { position: absolute; opacity: 0; }
+  .chips label:has(input:checked), .segs label:has(input:checked),
+  .wds label:has(input:checked) { color: var(--ink); border-color: var(--muted); }
 </style>
 </head>
 <body>
 <nav><a href="/">‹ Today</a></nav>
 <header><h1>Settings</h1></header>
-<form method="post" action="/settings">
-  <label>Day starts
-    <input type="time" name="day_start" value="{{.day_start}}">
+
+<form class="main" method="post" action="/settings">
+  <label class="field">Day starts
+    <input type="time" name="day_start" value="{{.DayStart}}">
   </label>
-  <label>Day ends
-    <input type="time" name="day_end" value="{{.day_end}}">
+  <label class="field">Day ends
+    <input type="time" name="day_end" value="{{.DayEnd}}">
   </label>
-  <label>Domains (comma-separated, all optional)
-    <input name="domains" value="{{.domains}}" placeholder="home, work, shop">
+  <label class="field">Domains (comma-separated, all optional)
+    <input name="domains" value="{{.Domains}}" placeholder="home, work, shop">
   </label>
   <button>Save</button>
+</form>
+
+<h2>Recurring blocks</h2>
+<ul>
+  {{range .Blocks}}
+  <li class="blockrow">
+    <span class="title">{{.Title}}</span>
+    <span class="meta">{{chip .DurationMin}} · {{.Segment}} · {{wdays .Weekdays}}</span>
+    <form method="post" action="/blocks/delete">
+      <input type="hidden" name="id" value="{{.ID}}">
+      <button aria-label="Remove block">✕</button>
+    </form>
+  </li>
+  {{end}}
+</ul>
+
+<form class="addblock" method="post" action="/blocks">
+  <label class="field">New block
+    <input name="title" placeholder="Title" autocomplete="off">
+  </label>
+  <div class="chips">
+    {{range .Chips}}
+    <label><input type="radio" name="duration" value="{{.}}">{{chip .}}</label>
+    {{end}}
+  </div>
+  <div class="segs">
+    {{range .SegmentNames}}
+    <label><input type="radio" name="segment" value="{{.}}">{{.}}</label>
+    {{end}}
+  </div>
+  <div class="wds">
+    {{range .Weekdays}}
+    <label><input type="checkbox" name="wd" value="{{.BitIndex}}">{{.Label}}</label>
+    {{end}}
+  </div>
+  <button>Add block</button>
 </form>
 </body>
 </html>
