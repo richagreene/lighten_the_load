@@ -2,10 +2,13 @@
 
 ## Standing instruction for every session
 
-Read `planning-app-goals2.md` (repo root) before doing anything else — at minimum
-its Part 2 — and treat it as **veto law**. It is the arbiter of every scope and
-design decision. Resolve design questions by finding the governing goal (G1–G7),
-never by asking what similar apps do. If a proposed feature resembles a feature-veto
+Read `planning-app-goals2.md` AND `planning-app-amendment-1-protocol-layer.md`
+(both at repo root) before doing anything else — at minimum Part 2 of the goals
+document plus the full amendment — and treat the two together as **veto law**.
+Amendment 1 (ratified 2026-07-13) adds failure mode F6, goals G8–G9, amends
+Anti-Goals 3–4, and expands the closed V1 scope from 10 to 14 items. Resolve
+design questions by finding the governing goal (G1–G9), never by asking what
+similar apps do. If a proposed feature resembles a feature-veto
 example or serves an anti-goal, reject it without discussion. If the user casually
 requests something outside the closed V1 list, point back to the goals document and
 ask whether he wants to formally amend it — do not build it in the meantime.
@@ -68,20 +71,34 @@ manufacture opens. Session-time instrumentation observes honestly, nothing more.
   accumulated dialogs, prompts, or triage lists. (G7)
 - Tasks live in coarse segments (morning / afternoon / evening), ordered but never
   clocked. No per-task start/end times exist in the data model.
-- Maximum one push notification per day, optional, identical every day ("your plan
-  is ready"). No other notification pathway exists.
+- Notification ceiling (Amendment 1): 1 optional identical morning push + a hard
+  maximum of 3 protocol cues per day. Every cue: identical in form, one sentence,
+  silent-capable, one-tap dismissed, about a line — never a task, never a count,
+  never a judgment. Permanent; not subject to the 60-Day Gate.
 - Exactly one metric is recorded about the user: foreground session time (for
   G2's acceptance test). Stored and inspectable; no dashboard, charts, or in-app
   analytics surface.
+- Exactly one protocol line is active at any moment (G8); the ladder is fixed and
+  dependency-ordered; advancement is calendar-based (14-day window) plus one
+  affirmation at the morning confirm on day 15+ — Holding / Give it more time,
+  extendable without limit, penalty, or comment. No skipping, no parallel lines,
+  no surface that shows the whole ladder; future lines are invisible.
+- The app never records whether a line was kept (G9): no per-day per-line
+  completion field may exist in the schema, ever. Cues generate zero state.
+  Established lines that occupy time appear only as recurring blocks in the
+  draft (V1 item 14 = item 5 machinery), with no checkbox, no sweep, no state.
 
 ## Anti-goals (permanent vetoes, never deferrals)
 
 1. **Not a time tracker** — no timers, actuals, or planned-vs-actual, ever.
 2. **Not a project management system** — no hierarchies, subtasks, dependencies,
    milestones, Gantt.
-3. **Not a habit/gamification engine** — no streaks, points, badges, celebrations.
-4. **Not a notification engine** — one optional identical morning push, maximum,
-   forever.
+3. **Not a habit *scoring* engine** (amended by Amendment 1) — the app introduces
+   behaviors; it never grades them. No streaks, points, badges, celebrations,
+   adherence percentages, or check histories. Ladder advancement is calendar plus
+   the single Holding / Give-it-more-time question, nothing else.
+4. **Not a notification engine** (amended by Amendment 1) — hard ceiling of one
+   optional morning push + 3 one-sentence protocol cues per day, forever.
 5. **Not a second brain** — no notes, documents, links, or reference storage.
 6. **Not a system of record for the calendar** — import read-only; never create or
    edit calendar events.
@@ -100,6 +117,14 @@ manufacture opens. Session-time instrumentation observes honestly, nothing more.
 8. One-tap cold restart ("rebuild today")
 9. One optional daily push notification ("your plan is ready")
 10. Session-time instrumentation (the sole metric, for G2)
+11. Protocol ladder (Amendment 1) — fixed ordered list; exactly one active line;
+    established + active visible only, future lines invisible
+12. Guardrail cues (Amendment 1) — time-anchored, ≤ 3/day total, one sentence,
+    one-tap dismiss, zero state written
+13. Line advancement (Amendment 1) — day 15+: one question appended to the
+    morning confirm (Holding / Give it more time); no other prompt, ever
+14. Established time-occupying lines auto-place into drafts as recurring blocks —
+    reusing item 5, not new machinery — and consume capacity in the G4 meter
 
 ## Copy rules (Commitment 1 governs all UI text)
 
@@ -193,8 +218,14 @@ waking window; planned = Σ task chips + Σ recurring-block chips that day.
   count toward planned (they were part of the day); capture from the tomorrow
   page lands on tomorrow's morning; → always means "one day past the task's own
   date". Settings enforce the closed key set (unknown keys error).
-- [ ] **M3 — Calendar + recurring blocks**: ICS fetch/cache, events in segments +
-  capacity, blocks auto-place, nightly assembly of tomorrow. Tests: draft assembly.
+*(Amendment 1, ratified 2026-07-13, re-sequences everything below M2: new M3 =
+protocol layer, items 11–14, riding on the item-5 recurring-block substrate;
+calendar/ICS moves to M4; pile + cold restart to M5; notification/instrumentation/
+audits to M6, with the audit gates extended to G8/G9. M3 plan pending owner
+approval — update this section when it lands.)*
+
+- [ ] **M4 (was M3) — Calendar + recurring blocks**: ICS fetch/cache, events in
+  segments + capacity, nightly assembly of tomorrow. Tests: draft assembly.
   → G1 (hand user the 5-mornings protocol); G4 with real commitments.
 - [ ] **M4 — Pile + cold restart**: weekly pile view, once-weekly surfacing row +
   footer link (both count-free), 7-day-gap fixture proving one-action restart.
