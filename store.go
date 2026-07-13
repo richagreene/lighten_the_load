@@ -38,6 +38,19 @@ CREATE TABLE IF NOT EXISTS setting (
 	value TEXT NOT NULL
 );
 
+/* A replaceable read-only cache of the ICS feed. Clock times live here and
+   only here — never on tasks (G3). There is no write path back to the
+   calendar (anti-goal 6). */
+CREATE TABLE IF NOT EXISTS calendar_event (
+	id         INTEGER PRIMARY KEY AUTOINCREMENT,
+	ics_uid    TEXT NOT NULL,
+	date       TEXT NOT NULL,
+	start_time TEXT NOT NULL DEFAULT '',
+	end_time   TEXT NOT NULL DEFAULT '',
+	title      TEXT NOT NULL,
+	all_day    INTEGER NOT NULL DEFAULT 0
+);
+
 /* Blocks merge into drafts at assembly and are never materialized as tasks:
    no state, no plan_date, no roll_count — nothing per-day exists to record,
    which is the structural half of G9. */
@@ -486,6 +499,65 @@ func (s *Store) BlockMinutes(date string) (int, error) {
 		}
 	}
 	return total, nil
+}
+
+type Event struct {
+	ID     int64
+	UID    string
+	Date   string
+	Start  string
+	End    string
+	Title  string
+	AllDay bool
+}
+
+// ReplaceEvents swaps the whole calendar cache for a fresh expansion — the
+// cache is replaceable by design, never edited in place.
+func (s *Store) ReplaceEvents(occs []Occurrence) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM calendar_event`); err != nil {
+		return err
+	}
+	for _, o := range occs {
+		if _, err := tx.Exec(`
+			INSERT INTO calendar_event (ics_uid, date, start_time, end_time, title, all_day)
+			VALUES (?, ?, ?, ?, ?, ?)`,
+			o.UID, o.Date, o.Start, o.End, o.Title, o.AllDay); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// EventsForDay returns one day's commitments, timed ones in clock order.
+func (s *Store) EventsForDay(date string) ([]Event, error) {
+	rows, err := s.db.Query(`
+		SELECT id, ics_uid, date, start_time, end_time, title, all_day
+		FROM calendar_event WHERE date = ?
+		ORDER BY all_day DESC, start_time, id`, date)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Event
+	for rows.Next() {
+		var e Event
+		if err := rows.Scan(&e.ID, &e.UID, &e.Date, &e.Start, &e.End, &e.Title, &e.AllDay); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) EventCount() (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM calendar_event`).Scan(&n)
+	return n, err
 }
 
 // ProtocolState returns the active line and its window start, opening the

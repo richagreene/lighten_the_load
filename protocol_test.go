@@ -211,9 +211,12 @@ func TestG9SchemaHoldsNoComplianceRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rows.Close()
+	// Every table here was admitted deliberately against the data model.
+	// calendar_event carries dates and clock times, but of commitments —
+	// it has no line reference and no completion state.
 	allowed := map[string]bool{
 		"task": true, "day": true, "setting": true, "recurring_block": true,
-		"sqlite_sequence": true,
+		"calendar_event": true, "sqlite_sequence": true,
 	}
 	for rows.Next() {
 		var name, ddl string

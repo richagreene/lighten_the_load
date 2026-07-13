@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -69,13 +70,63 @@ func segmentForHour(h int) string {
 type server struct {
 	store *Store
 	now   func() time.Time
+
+	mu          sync.Mutex
+	lastFetched time.Time
 }
 
 func (sv *server) today() string { return sv.now().Format(dateLayout) }
 
+// refreshCalendar pulls the ICS subscription and replaces the event cache
+// with a two-week expansion. Errors leave the previous cache standing — a
+// stale calendar beats a missing one, and nothing ever nags about it.
+func (sv *server) refreshCalendar() {
+	url, err := sv.store.Setting("ics_url")
+	if err != nil || url == "" {
+		return
+	}
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Get(url)
+	if err != nil {
+		log.Printf("calendar fetch: %v", err)
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		log.Printf("calendar fetch: %s", resp.Status)
+		return
+	}
+	now := sv.now()
+	occs := expandEvents(parseICS(resp.Body), now, now.AddDate(0, 0, 14))
+	if err := sv.store.ReplaceEvents(occs); err != nil {
+		log.Printf("calendar cache: %v", err)
+		return
+	}
+	sv.mu.Lock()
+	sv.lastFetched = now
+	sv.mu.Unlock()
+	log.Printf("calendar: cached %d occurrences", len(occs))
+}
+
+// calendarLoop is the in-process nightly scheduler: a fetch at startup, then
+// roughly daily. Serve before being summoned — tomorrow's commitments are in
+// the cache before tomorrow's draft is looked at.
+func (sv *server) calendarLoop() {
+	sv.refreshCalendar()
+	for range time.Tick(time.Hour) {
+		sv.mu.Lock()
+		stale := time.Since(sv.lastFetched) > 23*time.Hour
+		sv.mu.Unlock()
+		if stale {
+			sv.refreshCalendar()
+		}
+	}
+}
+
 type segmentView struct {
 	Name   string
 	Label  string
+	Events []Event
 	Blocks []Block
 	Tasks  []Task
 }
@@ -90,6 +141,7 @@ type dayView struct {
 	Domains    []string
 	Chips      []int
 	Back       string // where row actions return to
+	AllDay     []Event
 	ActiveLine string // the protocol line in introduction, "" once done
 	Question   bool   // day 15+: append the affirmation to the morning confirm
 	QuestionOn int    // which line the affirmation is about (double-tap guard)
@@ -132,6 +184,26 @@ func (sv *server) buildDayView(date string, isToday bool, back string) (dayView,
 	if err != nil {
 		return dayView{}, err
 	}
+	events, err := sv.store.EventsForDay(date)
+	if err != nil {
+		return dayView{}, err
+	}
+	s, err := parseHM(dayStart)
+	if err != nil {
+		return dayView{}, err
+	}
+	e, err := parseHM(dayEnd)
+	if err != nil {
+		return dayView{}, err
+	}
+	for _, ev := range events {
+		if !ev.AllDay {
+			avail -= eventMinutesInWindow(ev.Start, ev.End, s, e)
+		}
+	}
+	if avail < 0 {
+		avail = 0
+	}
 	planned, err := sv.store.PlannedMinutes(date)
 	if err != nil {
 		return dayView{}, err
@@ -170,10 +242,22 @@ func (sv *server) buildDayView(date string, isToday bool, back string) (dayView,
 		Chips:     []int{15, 30, 60, 120},
 		Back:      back,
 	}
+	eventsBySegment := map[string][]Event{}
+	for _, ev := range events {
+		if ev.AllDay {
+			view.AllDay = append(view.AllDay, ev)
+			continue
+		}
+		seg := "evening"
+		if min, err := parseHM(ev.Start); err == nil {
+			seg = segmentForHour(min / 60)
+		}
+		eventsBySegment[seg] = append(eventsBySegment[seg], ev)
+	}
 	for _, seg := range segments {
 		view.Segments = append(view.Segments, segmentView{
 			Name: seg, Label: segmentLabels[seg],
-			Blocks: blocksBySegment[seg], Tasks: bySegment[seg],
+			Events: eventsBySegment[seg], Blocks: blocksBySegment[seg], Tasks: bySegment[seg],
 		})
 	}
 	if isToday {
@@ -185,14 +269,6 @@ func (sv *server) buildDayView(date string, isToday bool, back string) (dayView,
 			view.ActiveLine = ladder[line-1].text
 			view.Question = questionDue(line, since, date)
 			view.QuestionOn = line
-		}
-		s, err := parseHM(dayStart)
-		if err != nil {
-			return dayView{}, err
-		}
-		e, err := parseHM(dayEnd)
-		if err != nil {
-			return dayView{}, err
 		}
 		now := sv.now()
 		view.Cues = cuesFor(line, now.Hour()*60+now.Minute(), s, e, dayStart)
@@ -300,6 +376,8 @@ func (sv *server) handleMove(w http.ResponseWriter, r *http.Request) {
 
 type settingsView struct {
 	DayStart, DayEnd, Domains string
+	ICSURL                    string
+	EventCount                int
 	Blocks                    []Block
 	Chips                     []int
 	SegmentNames              []string
@@ -324,6 +402,26 @@ func (sv *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		oldURL, err := sv.store.Setting("ics_url")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		newURL := strings.TrimSpace(r.PostFormValue("ics_url"))
+		if err := sv.store.SetSetting("ics_url", newURL); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if newURL != oldURL {
+			if newURL == "" {
+				if err := sv.store.ReplaceEvents(nil); err != nil {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+					return
+				}
+			} else {
+				go sv.refreshCalendar()
+			}
+		}
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
@@ -332,7 +430,11 @@ func (sv *server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	if view.DayStart, err = sv.store.Setting("day_start"); err == nil {
 		if view.DayEnd, err = sv.store.Setting("day_end"); err == nil {
 			if view.Domains, err = sv.store.Setting("domains"); err == nil {
-				view.Blocks, err = sv.store.ListBlocks()
+				if view.ICSURL, err = sv.store.Setting("ics_url"); err == nil {
+					if view.EventCount, err = sv.store.EventCount(); err == nil {
+						view.Blocks, err = sv.store.ListBlocks()
+					}
+				}
 			}
 		}
 	}
@@ -427,6 +529,7 @@ func main() {
 	defer store.Close()
 
 	sv := &server{store: store, now: time.Now}
+	go sv.calendarLoop()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", sv.handleToday)

@@ -59,6 +59,7 @@
   .chips input, .segs input, .wds input { position: absolute; opacity: 0; }
   .chips label:has(input:checked), .segs label:has(input:checked),
   .wds label:has(input:checked) { color: var(--ink); border-color: var(--muted); }
+  .note { color: var(--muted); font-size: .85rem; }
 </style>
 </head>
 <body>
@@ -75,6 +76,10 @@
   <label class="field">Domains (comma-separated, all optional)
     <input name="domains" value="{{.Domains}}" placeholder="home, work, shop">
   </label>
+  <label class="field">Calendar (ICS subscription URL, read-only)
+    <input name="ics_url" value="{{.ICSURL}}" placeholder="https://…/calendar.ics" inputmode="url" autocomplete="off">
+  </label>
+  {{if .ICSURL}}<p class="note">{{.EventCount}} events cached for the next two weeks.</p>{{end}}
   <button>Save</button>
 </form>
 

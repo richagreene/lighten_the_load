@@ -254,9 +254,27 @@ audit gates extended to G8/G9 and cue push under the amended ceiling.)*
   wake anchor; cue eligibility = active line first then most recently
   established, ≤ 3/day; cue push delivery lands in M6 under the amended
   ceiling.
-- [ ] **M4 (was M3) — Calendar import**: ICS fetch/cache, events in segments +
-  capacity, nightly assembly of tomorrow. Tests: draft assembly.
-  → G1 (hand user the 5-mornings protocol); G4 with real commitments.
+- [x] **M4 (was M3) — Calendar import** (done 2026-07-13): stdlib ICS parser
+  (folding, escapes, DATE/UTC/TZID-as-local forms, DAILY/WEEKLY RRULE with
+  BYDAY/INTERVAL/UNTIL), replaceable calendar_event cache expanded 14 days out,
+  events rendered read-only in segments by start hour with all-day rows under
+  the header, timed events subtract their waking-window overlap from available
+  capacity (all-day subtract nothing), in-process scheduler (fetch at startup +
+  ~daily) plus immediate fetch on ics_url save, `N events cached` note on
+  settings. → G1 (draft = calendar + blocks + rolled; 5-mornings protocol
+  handed to owner); G4 with real commitments.
+  Verified: 36 tests green (parser shapes, weekly/daily expansion incl. UNTIL
+  and INTERVAL, window clamping, cache replacement without dupes); live over
+  HTTP against a local ICS server — 9 occurrences cached on settings save,
+  events in the right segments with clock times, meter honest (15h − 1h45m of
+  events = 13h 15m; 10h of chips then read `3h 15m free`), zero calendar write
+  routes (anti-goal 6), events render with no buttons, copy audit clean. The
+  G9 schema lock fired on the new table and calendar_event was admitted
+  deliberately (commitments, no line reference, no completion state).
+  Decisions: TZID times treated as server-local (server lives where the user
+  does); fetch errors leave the previous cache standing and never surface in
+  the daily loop; clearing ics_url empties the cache; midnight-crossing events
+  consume through day_end.
 - [ ] **M4 — Pile + cold restart**: weekly pile view, once-weekly surfacing row +
   footer link (both count-free), 7-day-gap fixture proving one-action restart.
   → G5 full (+UI grep); G7.

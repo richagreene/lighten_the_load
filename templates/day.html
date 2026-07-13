@@ -81,12 +81,14 @@
     font-size: .9rem; color: var(--muted);
   }
   .strip button.cur { color: var(--ink); border-color: var(--muted); }
-  li.block {
+  li.block, li.event {
     display: flex; align-items: center; gap: .5rem;
     padding: .45rem 0 .45rem .6rem; border-bottom: 1px solid var(--line);
     border-left: 3px solid var(--fill); color: var(--muted);
   }
-  li.block .title { flex: 1; min-width: 0; }
+  li.event { border-left-style: double; }
+  li.block .title, li.event .title { flex: 1; min-width: 0; }
+  .allday { color: var(--muted); font-size: .9rem; padding: .6rem 0 0; }
   .protoline { color: var(--muted); font-size: .9rem; padding: .6rem 0 0; }
   .question {
     display: flex; align-items: center; gap: .5rem; flex-wrap: wrap;
@@ -151,6 +153,7 @@
   </div>
 </div>
 
+{{range .AllDay}}<p class="allday">{{.Title}} · all day</p>{{end}}
 {{if .ActiveLine}}<p class="protoline">Current line: {{.ActiveLine}}</p>{{end}}
 {{if .Question}}
 <div class="question">
@@ -174,6 +177,12 @@
 <section>
   <h2>{{$seg.Label}}</h2>
   <ul>
+    {{range $e := $seg.Events}}
+    <li class="event">
+      <span class="title">{{$e.Title}}</span>
+      <span class="dur">{{$e.Start}}–{{$e.End}}</span>
+    </li>
+    {{end}}
     {{range $b := $seg.Blocks}}
     <li class="block">
       <span class="title">{{$b.Title}}</span>
