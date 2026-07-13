@@ -166,10 +166,17 @@ waking window; planned = Σ task chips + Σ recurring-block chips that day.
 
 ## Milestone plan and status
 
-- [ ] **M1 — Walking skeleton**: capture (text+chip, chip-tap saves) → today view
-  with segments → one-tap ✓/→/✕ sweep → automatic rollover + 3-roll decay +
-  catch-up pass on open. Tests: rollover, decay, day boundary, multi-day catch-up.
-  → G6 acceptance; G5 mechanics; G3 partial.
+- [x] **M1 — Walking skeleton** (done 2026-07-13): capture (text+chip, chip-tap
+  saves) → today view with segments → one-tap ✓/→/✕ sweep → automatic rollover +
+  3-roll decay + catch-up pass on open. → G6 acceptance; G5 mechanics; G3 partial.
+  Verified: 10 loop-logic tests green (`go test ./...` — rollover, G5 3-day decay
+  shape, 7-day catch-up, defer-doesn't-count, same-day idempotence, day-boundary,
+  schema chip CHECK); capture/done/defer/kill exercised end-to-end over HTTP;
+  catch-up confirmed firing on GET /; rendered UI greps clean for banned
+  vocabulary and red. Capture form audit: text + one chip, no other field.
+  Decisions: zero JS so far; done tasks stay visible (struck through) until their
+  day ends; captures land in the current segment by time-of-day heuristic (a
+  capture default only — segments stay unclocked).
 - [ ] **M2 — Capacity, commit, tomorrow**: commit flow, capacity meter +
   over-budget state, waking-hours setting, tomorrow page, shrink strip, reorder,
   domain chips. → G4 acceptance (+inverse); G3 full; G6 full.

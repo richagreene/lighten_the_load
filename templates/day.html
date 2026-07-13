@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Today</title>
+<style>
+  :root {
+    --bg: #faf8f4; --ink: #2b2a26; --muted: #8a857a; --line: #e6e1d7;
+    --card: #ffffff; --accent: #6b7d8f;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1c1b19; --ink: #e8e4dc; --muted: #8a857a; --line: #34322d; --card: #262521; }
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font: 17px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    max-width: 40rem; margin: 0 auto;
+    padding: 1rem 1rem 7.5rem; /* room for the capture bar */
+  }
+  header { padding: .5rem 0 1rem; }
+  header h1 { font-size: 1.15rem; font-weight: 600; }
+  section { margin-bottom: 1.25rem; }
+  h2 {
+    font-size: .8rem; font-weight: 600; letter-spacing: .08em;
+    text-transform: uppercase; color: var(--muted);
+    padding-bottom: .35rem; border-bottom: 1px solid var(--line);
+  }
+  ul { list-style: none; }
+  li.task {
+    display: flex; align-items: center; gap: .5rem;
+    padding: .45rem 0; border-bottom: 1px solid var(--line);
+  }
+  .title { flex: 1; min-width: 0; overflow-wrap: break-word; }
+  .dur { color: var(--muted); font-size: .85rem; white-space: nowrap; }
+  li.done .title { text-decoration: line-through; color: var(--muted); }
+  form.act { display: contents; }
+  button {
+    font: inherit; color: var(--ink); background: var(--card);
+    border: 1px solid var(--line); border-radius: .5rem;
+    min-width: 2.75rem; min-height: 2.75rem; cursor: pointer;
+  }
+  button:active { background: var(--line); }
+  .capture {
+    position: fixed; bottom: 0; left: 0; right: 0;
+    background: var(--bg); border-top: 1px solid var(--line);
+    padding: .6rem 1rem calc(.6rem + env(safe-area-inset-bottom));
+  }
+  .capture .inner { max-width: 40rem; margin: 0 auto; display: grid; gap: .5rem; }
+  .capture input {
+    font: inherit; color: var(--ink); background: var(--card);
+    border: 1px solid var(--line); border-radius: .5rem;
+    padding: .55rem .75rem; width: 100%;
+  }
+  .capture .chips { display: flex; gap: .5rem; }
+  .capture .chips button { flex: 1; color: var(--accent); font-weight: 600; }
+</style>
+</head>
+<body>
+<header><h1>{{.DateLabel}}</h1></header>
+
+{{range .Segments}}
+<section>
+  <h2>{{.Label}}</h2>
+  <ul>
+    {{range .Tasks}}
+    {{if eq .State "done"}}
+    <li class="task done">
+      <span class="title">{{.Title}}</span>
+      <span class="dur">{{chip .DurationMin}}</span>
+    </li>
+    {{else}}
+    <li class="task">
+      <form class="act" method="post" action="/done">
+        <input type="hidden" name="id" value="{{.ID}}">
+        <button aria-label="Done">✓</button>
+      </form>
+      <span class="title">{{.Title}}</span>
+      <span class="dur">{{chip .DurationMin}}</span>
+      <form class="act" method="post" action="/defer">
+        <input type="hidden" name="id" value="{{.ID}}">
+        <button aria-label="To tomorrow">→</button>
+      </form>
+      <form class="act" method="post" action="/kill">
+        <input type="hidden" name="id" value="{{.ID}}">
+        <button aria-label="Take off the list">✕</button>
+      </form>
+    </li>
+    {{end}}
+    {{end}}
+  </ul>
+</section>
+{{end}}
+
+<form class="capture" method="post" action="/capture">
+  <div class="inner">
+    <input name="title" placeholder="Add a task" autocomplete="off" enterkeyhint="done">
+    <div class="chips">
+      <button name="duration" value="15">15m</button>
+      <button name="duration" value="30">30m</button>
+      <button name="duration" value="60">1h</button>
+      <button name="duration" value="120">2h</button>
+    </div>
+  </div>
+</form>
+</body>
+</html>
