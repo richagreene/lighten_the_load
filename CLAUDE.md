@@ -1,0 +1,192 @@
+# CLAUDE.md — Lighten the Load
+
+## Standing instruction for every session
+
+Read `planning-app-goals2.md` (repo root) before doing anything else — at minimum
+its Part 2 — and treat it as **veto law**. It is the arbiter of every scope and
+design decision. Resolve design questions by finding the governing goal (G1–G7),
+never by asking what similar apps do. If a proposed feature resembles a feature-veto
+example or serves an anti-goal, reject it without discussion. If the user casually
+requests something outside the closed V1 list, point back to the goals document and
+ask whether he wants to formally amend it — do not build it in the meantime.
+
+## Prime Directive (verbatim)
+
+**Lighten the carrying of a full life.**
+
+A full life — career, home, body, craft, play — generates a constant background
+load: the remembering, the arranging, the arithmetic of what fits into a day. This
+app exists to shoulder that load so the person's finite attention is spent on
+*living* rather than on administering living. And it must never, in exchange, cost
+more than it carries, demand more than it gives, or leave its user feeling smaller
+than he was before he opened it.
+
+## The Three Commitments (verbatim — the lens for every decision, in this order)
+
+1. **First, do no harm.** The app must never be a source of shame, urgency, or
+   debt. No interaction may leave the user feeling behind, judged, or obligated to
+   the app itself. A planning tool that makes its user feel bad about his life has
+   become a cost of that life — the opposite of its purpose. *(This commitment
+   governs G4, G5, G7 and Anti-Goals 3–4.)*
+2. **Serve before being summoned.** The highest form of help is work already done:
+   the day already drafted, the stale tasks already retired, the arithmetic already
+   run. The app earns its place by having quietly set the table, never by calling
+   the user to it. *(This commitment governs G1, G7 and the Step-3 proactivity
+   rules.)*
+3. **Return more than it takes.** Every minute and every tap the app costs must buy
+   back more than a minute of order, clarity, or calm. The moment that exchange
+   goes negative anywhere in the design, the design is wrong — remove, don't add.
+   *(This commitment governs G2, G3, G6 and the 6-minute ceiling.)*
+
+The order is load-bearing: a faster interaction (3) that interrupts the user (2) or
+shames him (1) loses to a slower one that doesn't. These are the tiebreaker of last
+resort for every design question no specific goal resolves.
+
+**The instrument is not a target.** Success evidence is voluntary three-touch use
+5+ days/week in month six under the 6-minute median — never build anything whose
+purpose is to move that number. No re-engagement hooks, no mechanics that
+manufacture opens. Session-time instrumentation observes honestly, nothing more.
+
+## Hard numbers (law — a design that violates one is wrong, not the constraint)
+
+- Morning confirm: committed plan in ≤ 3 min and ≤ 10 interactions from an
+  auto-drafted day. A blank planning screen is a bug. (G1)
+- Median total daily time-in-app ≤ 6 min. Surfaces that invite lingering are
+  vetoed by construction. (G2)
+- Every mid-day change (defer / shrink / kill / reorder) ≤ 2 taps from the day
+  view, zero confirmation dialogs, zero cascade edits. (G3)
+- Durations come from four one-tap chips only — 15 / 30 / 60 / 120 min. No
+  free-form duration entry anywhere.
+- Over-budget days show an unmissable capacity state on the commit screen, before
+  commit, without scrolling. (G4)
+- Tasks roll forward automatically with zero user action; after 3 automatic rolls
+  they demote to the weekly pile. The daily view contains no overdue badges,
+  counts, or red states, ever. (G5)
+- Capture = text + one chip tap, ≤ 10 s, from anywhere in the app. Domain label is
+  optional single-tap at most; no other required field exists. (G6)
+- After up to 7 skipped days, one action reaches a committed current plan. Zero
+  accumulated dialogs, prompts, or triage lists. (G7)
+- Tasks live in coarse segments (morning / afternoon / evening), ordered but never
+  clocked. No per-task start/end times exist in the data model.
+- Maximum one push notification per day, optional, identical every day ("your plan
+  is ready"). No other notification pathway exists.
+- Exactly one metric is recorded about the user: foreground session time (for
+  G2's acceptance test). Stored and inspectable; no dashboard, charts, or in-app
+  analytics surface.
+
+## Anti-goals (permanent vetoes, never deferrals)
+
+1. **Not a time tracker** — no timers, actuals, or planned-vs-actual, ever.
+2. **Not a project management system** — no hierarchies, subtasks, dependencies,
+   milestones, Gantt.
+3. **Not a habit/gamification engine** — no streaks, points, badges, celebrations.
+4. **Not a notification engine** — one optional identical morning push, maximum,
+   forever.
+5. **Not a second brain** — no notes, documents, links, or reference storage.
+6. **Not a system of record for the calendar** — import read-only; never create or
+   edit calendar events.
+
+## Closed V1 scope (nothing else ships; sole expansion path = 60-Day Adherence Gate)
+
+1. Task capture: text + one duration chip (15/30/60/120), optional single-tap
+   domain label
+2. Auto-drafted daily plan for today and tomorrow: ordered tasks in coarse
+   segments, no clock times
+3. Read-only calendar import for fixed commitments
+4. Per-day capacity meter with unmissable over-budget state at commit
+5. Recurring blocks that auto-place into drafts
+6. Evening sweep: one-tap done / roll / kill per item
+7. Auto-rollover with 3-roll decay into a weekly pile, plus the weekly pile view
+8. One-tap cold restart ("rebuild today")
+9. One optional daily push notification ("your plan is ready")
+10. Session-time instrumentation (the sole metric, for G2)
+
+## Copy rules (Commitment 1 governs all UI text)
+
+Banned vocabulary anywhere in the interface: "overdue," "missed," "failed,"
+"behind," "you haven't," "don't forget," "still pending," streak language, any
+urgency framing. Rolled tasks are simply *on today's draft*; decayed tasks are *in
+the weekly pile* — never "given up on." Red as a semantic color for user state is
+banned app-wide. No count of undone work ever appears on the day view — including
+the weekly-pile surfacing row and footer link, which are count-free (a numeral of
+undone work is the badge-count shape G5 bans, whatever the label). The over-budget
+meter speaks like a fuel gauge: `Planned 9h · 7h fits today` — arithmetic, not
+judgment. Commit is never blocked.
+
+## Stack verdict (committed)
+
+Go (stdlib `net/http` + `html/template`), SQLite in one file via `modernc.org/sqlite`,
+server-rendered HTML + minimal vanilla JS, used from the phone as a home-screen PWA,
+self-hosted as a single static binary with an in-process nightly scheduler, reached
+over the user's Tailscale overlay network via `tailscale serve` (trusted HTTPS
+auto-provisioned — service workers and Web Push require a secure context — reachable
+anywhere, no public exposure, no cert maintenance; any WireGuard-based equivalent
+works identically). One command to run. Calendar import = ICS subscription URL,
+fetched nightly, read-only. Daily notification = Web Push with self-generated VAPID
+keys from the same binary (iOS requires home-screen install; if delivery proves
+unreliable, the notification-channel fallback is a self-hosted ntfy topic — not a
+stack revisit).
+
+**One condition for revisiting:** if the G1 five-real-mornings test shows the
+home-screen PWA cannot deliver the daily loop itself (cold-open latency or
+interaction lag blowing the 3-minute budget), swap the client layer for a thin
+native shell — server, data model, and views stay.
+
+Dependency ledger (one sentence each, per build rules):
+- `modernc.org/sqlite` — pure-Go SQLite driver; keeps the single-binary, no-cgo run
+  model.
+- `github.com/SherClockHolmes/webpush-go` — VAPID/Web Push encryption is
+  cryptographic plumbing that should not be hand-rolled.
+- ICS parsing: stdlib-only (~100 lines for SUMMARY/DTSTART/DTEND + simple weekly
+  RRULE); admit a parser dependency only if real feeds break it.
+
+## Data model (v1, complete — every field traces to a V1 scope item)
+
+- `task(id AUTOINCREMENT, title, duration_min CHECK IN (15,30,60,120), domain NULL,
+  state CHECK IN ('planned','pile','done','killed'), plan_date NULL, segment
+  CHECK IN ('morning','afternoon','evening') NULL, position, roll_count DEFAULT 0)`
+  — no priority, no due date, no clock times, no parent id, no notes, no actuals,
+  no timestamps (history is not on the V1 list; the pile view orders by id).
+  Manual defers do NOT increment roll_count; only automatic day-boundary rolls do.
+- `day(date PK, committed_at NULL)` — drafts are assembled at render time; nothing
+  stored to cascade-edit.
+- `recurring_block(id, title, duration_min <same chips>, segment, weekdays)` —
+  merged into drafts at assembly, never materialized as tasks; cannot roll, decay,
+  or be swept.
+- `calendar_event(id, ics_uid, date, start_time, end_time, title, all_day)` —
+  replaceable read-only cache; clock times live here, never on tasks.
+- `push_subscription(id, endpoint, p256dh, auth)`
+- `session(id, date, started_at, last_seen_at)` — the sole user metric; heartbeat
+  while visible; inspectable via SQL/plain-text endpoint only.
+- `setting(key, value)` — closed key set: `ics_url`, `day_start`, `day_end`,
+  `notify_enabled`, `notify_time`, `domains`.
+
+Capacity arithmetic: available = (day_end − day_start) − Σ calendar events in the
+waking window; planned = Σ task chips + Σ recurring-block chips that day.
+
+## Milestone plan and status
+
+- [ ] **M1 — Walking skeleton**: capture (text+chip, chip-tap saves) → today view
+  with segments → one-tap ✓/→/✕ sweep → automatic rollover + 3-roll decay +
+  catch-up pass on open. Tests: rollover, decay, day boundary, multi-day catch-up.
+  → G6 acceptance; G5 mechanics; G3 partial.
+- [ ] **M2 — Capacity, commit, tomorrow**: commit flow, capacity meter +
+  over-budget state, waking-hours setting, tomorrow page, shrink strip, reorder,
+  domain chips. → G4 acceptance (+inverse); G3 full; G6 full.
+- [ ] **M3 — Calendar + recurring blocks**: ICS fetch/cache, events in segments +
+  capacity, blocks auto-place, nightly assembly of tomorrow. Tests: draft assembly.
+  → G1 (hand user the 5-mornings protocol); G4 with real commitments.
+- [ ] **M4 — Pile + cold restart**: weekly pile view, once-weekly surfacing row +
+  footer link (both count-free), 7-day-gap fixture proving one-action restart.
+  → G5 full (+UI grep); G7.
+- [ ] **M5 — Notification, instrumentation, audits**: PWA manifest + service
+  worker, Web Push, session heartbeat + plain-text endpoint, automated
+  banned-vocabulary/red-state/overdue-element audits plus a zero-counts-of-undone-
+  work check on the day view, scripted G1–G7 checklist, real-morning protocol doc.
+  → G2 instrumentation; V1 items 9–10; audit gates.
+
+Vertical slices only; every session ends with the app runnable (`go run .`); no
+speculative abstraction; automated tests cover loop logic (rollover/decay, capacity
+arithmetic, day boundaries, draft assembly, 7-day restart) — not UI trivia.
+
+Update this file as milestones complete — it is how decisions survive sessions.
