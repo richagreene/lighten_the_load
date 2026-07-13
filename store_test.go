@@ -17,7 +17,7 @@ func newTestStore(t *testing.T) *Store {
 
 func mustCreate(t *testing.T, s *Store, title string, dur int, date, seg string) int64 {
 	t.Helper()
-	id, err := s.CreateTask(title, dur, date, seg)
+	id, err := s.CreateTask(title, dur, date, seg, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,12 +221,200 @@ func TestRolledTasksAppendAfterTodays(t *testing.T) {
 // The four chips are the only duration currency, enforced by the schema.
 func TestSchemaRejectsNonChipDurations(t *testing.T) {
 	s := newTestStore(t)
-	if _, err := s.CreateTask("free-form", 45, "2026-07-13", "morning"); err == nil {
+	if _, err := s.CreateTask("free-form", 45, "2026-07-13", "morning", ""); err == nil {
 		t.Fatal("45-minute duration accepted; chips are 15/30/60/120 only")
 	}
 	if _, err := s.db.Exec(
 		`INSERT INTO task (title, duration_min, plan_date, segment) VALUES ('sneaky', 45, '2026-07-13', 'morning')`,
 	); err == nil {
 		t.Fatal("schema CHECK let a non-chip duration through")
+	}
+	if err := s.SetDuration(1, 45); err == nil {
+		t.Fatal("SetDuration accepted a non-chip value")
+	}
+}
+
+// --- M2: capacity, commit, change operations ---
+
+// The G4 acceptance fixture: 10 hours of chips against 8 available hours must
+// read as over budget; the inverse day must not.
+func TestCapacityOverBudgetFixture(t *testing.T) {
+	s := newTestStore(t)
+	for i := 0; i < 5; i++ {
+		mustCreate(t, s, "big block", 120, "2026-07-13", "morning") // 5 × 2h = 10h
+	}
+	planned, err := s.PlannedMinutes("2026-07-13")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := buildMeter(planned, 8*60)
+	if !m.OverBudget {
+		t.Fatal("10h of chips vs 8h available: not flagged over budget")
+	}
+	if m.Statement != "Planned 10h · 8h fits today" {
+		t.Fatalf("over-budget statement = %q", m.Statement)
+	}
+
+	under := buildMeter(4*60+30, 8*60)
+	if under.OverBudget {
+		t.Fatal("4h30m vs 8h flagged over budget")
+	}
+	if under.Statement != "Planned 4h 30m · 3h 30m free" {
+		t.Fatalf("under-budget statement = %q", under.Statement)
+	}
+}
+
+func TestPlannedMinutesAccounting(t *testing.T) {
+	s := newTestStore(t)
+	mustCreate(t, s, "keep", 60, "2026-07-13", "morning")
+	done := mustCreate(t, s, "done still counts", 30, "2026-07-13", "morning")
+	killed := mustCreate(t, s, "killed does not", 120, "2026-07-13", "morning")
+	mustCreate(t, s, "other day", 120, "2026-07-14", "morning")
+	if err := s.MarkDone(done); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Kill(killed); err != nil {
+		t.Fatal(err)
+	}
+	planned, err := s.PlannedMinutes("2026-07-13")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if planned != 90 {
+		t.Fatalf("planned = %dm, want 90m (60 planned + 30 done)", planned)
+	}
+}
+
+func TestAvailableMinutes(t *testing.T) {
+	if got, err := availableMinutes("07:00", "22:00"); err != nil || got != 15*60 {
+		t.Fatalf("07:00-22:00 = %d, %v; want 900", got, err)
+	}
+	if got, err := availableMinutes("22:00", "07:00"); err != nil || got != 0 {
+		t.Fatalf("inverted window = %d, %v; want clamp to 0", got, err)
+	}
+	if _, err := availableMinutes("25:00", "22:00"); err == nil {
+		t.Fatal("bad hour accepted")
+	}
+}
+
+func TestCommitIsIdempotentAndKeepsFirstStamp(t *testing.T) {
+	s := newTestStore(t)
+	if err := s.CommitDay("2026-07-13", "2026-07-13T07:05:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CommitDay("2026-07-13", "2026-07-13T09:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	committed, err := s.IsCommitted("2026-07-13")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !committed {
+		t.Fatal("day not committed")
+	}
+	var at string
+	if err := s.db.QueryRow(`SELECT committed_at FROM day WHERE date = '2026-07-13'`).Scan(&at); err != nil {
+		t.Fatal(err)
+	}
+	if at != "2026-07-13T07:05:00Z" {
+		t.Fatalf("second commit overwrote the first stamp: %s", at)
+	}
+	if committed, _ := s.IsCommitted("2026-07-14"); committed {
+		t.Fatal("uncommitted day reads as committed")
+	}
+}
+
+func TestSegmentMoveAppendsAtEnd(t *testing.T) {
+	s := newTestStore(t)
+	mustCreate(t, s, "already there", 15, "2026-07-13", "evening")
+	id := mustCreate(t, s, "mover", 15, "2026-07-13", "morning")
+	if err := s.SetSegment(id, "evening"); err != nil {
+		t.Fatal(err)
+	}
+	day, err := s.TasksForDay("2026-07-13")
+	if err != nil {
+		t.Fatal(err)
+	}
+	evening := day["evening"]
+	if len(evening) != 2 || evening[1].ID != id {
+		t.Fatalf("moved task not at end of evening: %+v", evening)
+	}
+	if len(day["morning"]) != 0 {
+		t.Fatal("task still in morning")
+	}
+}
+
+func TestMoveSwapsNeighborsAndStopsAtEdges(t *testing.T) {
+	s := newTestStore(t)
+	a := mustCreate(t, s, "a", 15, "2026-07-13", "morning")
+	b := mustCreate(t, s, "b", 15, "2026-07-13", "morning")
+	c := mustCreate(t, s, "c", 15, "2026-07-13", "morning")
+
+	order := func() []int64 {
+		day, err := s.TasksForDay("2026-07-13")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []int64
+		for _, task := range day["morning"] {
+			ids = append(ids, task.ID)
+		}
+		return ids
+	}
+
+	if err := s.Move(b, true); err != nil { // b up: b a c
+		t.Fatal(err)
+	}
+	if got := order(); got[0] != b || got[1] != a || got[2] != c {
+		t.Fatalf("after move up: %v", got)
+	}
+	if err := s.Move(b, true); err != nil { // b at top: no-op
+		t.Fatal(err)
+	}
+	if got := order(); got[0] != b {
+		t.Fatalf("move up at top edge moved something: %v", got)
+	}
+	if err := s.Move(b, false); err != nil { // b down: a b c
+		t.Fatal(err)
+	}
+	if got := order(); got[0] != a || got[1] != b || got[2] != c {
+		t.Fatalf("after move down: %v", got)
+	}
+	if err := s.Move(c, false); err != nil { // c at bottom: no-op
+		t.Fatal(err)
+	}
+	if got := order(); got[2] != c {
+		t.Fatalf("move down at bottom edge moved something: %v", got)
+	}
+}
+
+func TestDeferNextMovesOneDayFromItsOwnDate(t *testing.T) {
+	s := newTestStore(t)
+	id := mustCreate(t, s, "tomorrow's task", 15, "2026-07-14", "morning")
+	if err := s.DeferNext(id); err != nil {
+		t.Fatal(err)
+	}
+	task := get(t, s, id)
+	if task.PlanDate != "2026-07-15" || task.RollCount != 0 {
+		t.Fatalf("defer from tomorrow: date %q count %d, want 2026-07-15 and 0", task.PlanDate, task.RollCount)
+	}
+}
+
+func TestSettingsClosedKeySet(t *testing.T) {
+	s := newTestStore(t)
+	if v, err := s.Setting("day_start"); err != nil || v != "07:00" {
+		t.Fatalf("default day_start = %q, %v", v, err)
+	}
+	if err := s.SetSetting("day_start", "06:30"); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := s.Setting("day_start"); v != "06:30" {
+		t.Fatalf("day_start after set = %q", v)
+	}
+	if err := s.SetSetting("theme", "dark"); err == nil {
+		t.Fatal("setting outside the closed key set accepted")
+	}
+	if _, err := s.Setting("theme"); err == nil {
+		t.Fatal("reading a key outside the closed set did not error")
 	}
 }

@@ -177,9 +177,22 @@ waking window; planned = Σ task chips + Σ recurring-block chips that day.
   Decisions: zero JS so far; done tasks stay visible (struck through) until their
   day ends; captures land in the current segment by time-of-day heuristic (a
   capture default only — segments stay unclocked).
-- [ ] **M2 — Capacity, commit, tomorrow**: commit flow, capacity meter +
-  over-budget state, waking-hours setting, tomorrow page, shrink strip, reorder,
-  domain chips. → G4 acceptance (+inverse); G3 full; G6 full.
+- [x] **M2 — Capacity, commit, tomorrow** (done 2026-07-13): commit flow, capacity
+  meter + over-budget state, waking-hours setting, tomorrow page, shrink strip,
+  reorder, domain chips. → G4 acceptance (+inverse); G3 full; G6 full.
+  Verified: 19 tests green, including the G4 fixture as code (10h chips vs 8h →
+  `Planned 10h · 8h fits today`, hatched ochre bar; inverse `… free`) and the same
+  states exercised live over HTTP on the commit screen (meter sticky at top,
+  adjacent to Commit — visible without scrolling; Commit never blocked). G3
+  enumeration from day view: defer 1 tap (→), kill 1 tap (✕), shrink 2 taps
+  (title→chip), reorder 2 taps (title→↑/↓); zero dialogs, zero cascades. G6:
+  domain = optional single-tap radio chips from `domains` setting; capture form
+  still requires text + one chip only. Copy audit clean on all three pages.
+  Decisions: still zero JS — the shrink/segment/reorder strip is a <details>
+  expander; re-commit is a quiet no-op keeping the first stamp; done tasks still
+  count toward planned (they were part of the day); capture from the tomorrow
+  page lands on tomorrow's morning; → always means "one day past the task's own
+  date". Settings enforce the closed key set (unknown keys error).
 - [ ] **M3 — Calendar + recurring blocks**: ICS fetch/cache, events in segments +
   capacity, blocks auto-place, nightly assembly of tomorrow. Tests: draft assembly.
   → G1 (hand user the 5-mornings protocol); G4 with real commitments.

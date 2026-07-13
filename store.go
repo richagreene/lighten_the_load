@@ -26,7 +26,28 @@ CREATE TABLE IF NOT EXISTS task (
 	position     INTEGER NOT NULL DEFAULT 0,
 	roll_count   INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS day (
+	date         TEXT PRIMARY KEY,
+	committed_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS setting (
+	key   TEXT PRIMARY KEY,
+	value TEXT NOT NULL
+);
 `
+
+// settingDefaults is the closed key set (CLAUDE.md data model); keys outside
+// it do not exist.
+var settingDefaults = map[string]string{
+	"ics_url":        "",
+	"day_start":      "07:00",
+	"day_end":        "22:00",
+	"notify_enabled": "",
+	"notify_time":    "",
+	"domains":        "",
+}
 
 type Task struct {
 	ID          int64
@@ -69,7 +90,8 @@ func validSegment(seg string) bool {
 }
 
 // CreateTask puts a captured task at the end of a segment on the given day.
-func (s *Store) CreateTask(title string, durationMin int, planDate, segment string) (int64, error) {
+// domain is the optional single-tap label; empty means none.
+func (s *Store) CreateTask(title string, durationMin int, planDate, segment, domain string) (int64, error) {
 	if title == "" {
 		return 0, fmt.Errorf("empty title")
 	}
@@ -79,15 +101,168 @@ func (s *Store) CreateTask(title string, durationMin int, planDate, segment stri
 	if !validSegment(segment) {
 		return 0, fmt.Errorf("unknown segment %q", segment)
 	}
+	var dom any
+	if domain != "" {
+		dom = domain
+	}
 	res, err := s.db.Exec(`
-		INSERT INTO task (title, duration_min, state, plan_date, segment, position)
-		VALUES (?, ?, 'planned', ?, ?,
+		INSERT INTO task (title, duration_min, domain, state, plan_date, segment, position)
+		VALUES (?, ?, ?, 'planned', ?, ?,
 			(SELECT COALESCE(MAX(position), 0) + 1 FROM task WHERE plan_date = ? AND segment = ?))`,
-		title, durationMin, planDate, segment, planDate, segment)
+		title, durationMin, dom, planDate, segment, planDate, segment)
 	if err != nil {
 		return 0, err
 	}
 	return res.LastInsertId()
+}
+
+// Setting returns a value from the closed key set, falling back to the
+// default when unset.
+func (s *Store) Setting(key string) (string, error) {
+	def, ok := settingDefaults[key]
+	if !ok {
+		return "", fmt.Errorf("unknown setting %q", key)
+	}
+	var v string
+	err := s.db.QueryRow(`SELECT value FROM setting WHERE key = ?`, key).Scan(&v)
+	if err == sql.ErrNoRows {
+		return def, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return v, nil
+}
+
+func (s *Store) SetSetting(key, value string) error {
+	if _, ok := settingDefaults[key]; !ok {
+		return fmt.Errorf("unknown setting %q", key)
+	}
+	_, err := s.db.Exec(`
+		INSERT INTO setting (key, value) VALUES (?, ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value)
+	return err
+}
+
+// CommitDay stamps the morning confirm. Re-committing is a quiet no-op:
+// the first stamp stands, and nothing is ever asked twice.
+func (s *Store) CommitDay(date, at string) error {
+	_, err := s.db.Exec(`
+		INSERT INTO day (date, committed_at) VALUES (?, ?)
+		ON CONFLICT (date) DO UPDATE SET committed_at = COALESCE(day.committed_at, excluded.committed_at)`,
+		date, at)
+	return err
+}
+
+func (s *Store) IsCommitted(date string) (bool, error) {
+	var at sql.NullString
+	err := s.db.QueryRow(`SELECT committed_at FROM day WHERE date = ?`, date).Scan(&at)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return at.Valid, nil
+}
+
+// PlannedMinutes sums the day's chips. Done tasks still count — they were
+// part of the day's plan; killed tasks are gone.
+func (s *Store) PlannedMinutes(date string) (int, error) {
+	var min int
+	err := s.db.QueryRow(`
+		SELECT COALESCE(SUM(duration_min), 0) FROM task
+		WHERE plan_date = ? AND state IN ('planned', 'done')`, date).Scan(&min)
+	return min, err
+}
+
+// SetDuration shrinks (or grows) a task to another chip.
+func (s *Store) SetDuration(id int64, durationMin int) error {
+	if !validDuration(durationMin) {
+		return fmt.Errorf("duration %d is not one of the four chips", durationMin)
+	}
+	_, err := s.db.Exec(`UPDATE task SET duration_min = ? WHERE id = ? AND state = 'planned'`, durationMin, id)
+	return err
+}
+
+// SetSegment moves a task to the end of another segment on its own day.
+func (s *Store) SetSegment(id int64, segment string) error {
+	if !validSegment(segment) {
+		return fmt.Errorf("unknown segment %q", segment)
+	}
+	_, err := s.db.Exec(`
+		UPDATE task SET segment = ?, position =
+			(SELECT COALESCE(MAX(position), 0) + 1 FROM task t2
+			 WHERE t2.plan_date = task.plan_date AND t2.segment = ? AND t2.id != task.id)
+		WHERE id = ? AND state = 'planned'`, segment, segment, id)
+	return err
+}
+
+// Move swaps a task with its neighbor above or below in the same segment.
+// At the edge it is a quiet no-op.
+func (s *Store) Move(id int64, up bool) error {
+	t, err := s.taskByID(id)
+	if err != nil {
+		return err
+	}
+	if t.State != "planned" {
+		return nil
+	}
+	op, ord := ">", "ASC"
+	if up {
+		op, ord = "<", "DESC"
+	}
+	var nID int64
+	var nPos int
+	err = s.db.QueryRow(fmt.Sprintf(`
+		SELECT id, position FROM task
+		WHERE plan_date = ? AND segment = ? AND state = 'planned' AND (position %s ? OR (position = ? AND id %s ?))
+		ORDER BY position %s, id %s LIMIT 1`, op, op, ord, ord),
+		t.PlanDate, t.Segment, t.Position, t.Position, t.ID).Scan(&nID, &nPos)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Positions can collide after rolls; renumbering both rows keeps the swap
+	// stable even then.
+	if nPos == t.Position {
+		if up {
+			nPos--
+		} else {
+			nPos++
+		}
+	}
+	if _, err := tx.Exec(`UPDATE task SET position = ? WHERE id = ?`, nPos, t.ID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE task SET position = ? WHERE id = ?`, t.Position, nID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// DeferNext moves a task one day past its own plan date — the → action,
+// wherever the task currently sits.
+func (s *Store) DeferNext(id int64) error {
+	t, err := s.taskByID(id)
+	if err != nil {
+		return err
+	}
+	if t.State != "planned" || t.PlanDate == "" {
+		return nil
+	}
+	d, err := time.Parse(dateLayout, t.PlanDate)
+	if err != nil {
+		return err
+	}
+	return s.Defer(id, d.AddDate(0, 0, 1).Format(dateLayout))
 }
 
 func (s *Store) MarkDone(id int64) error {

@@ -3,39 +3,70 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Today</title>
+<title>{{if .IsToday}}Today{{else}}Tomorrow{{end}}</title>
 <style>
   :root {
     --bg: #faf8f4; --ink: #2b2a26; --muted: #8a857a; --line: #e6e1d7;
-    --card: #ffffff; --accent: #6b7d8f;
+    --card: #ffffff; --accent: #6b7d8f; --fill: #9aa8b5; --ochre: #b08d3f;
     color-scheme: light dark;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #1c1b19; --ink: #e8e4dc; --muted: #8a857a; --line: #34322d; --card: #262521; }
+    :root { --bg: #1c1b19; --ink: #e8e4dc; --muted: #8a857a; --line: #34322d;
+            --card: #262521; --fill: #55636f; --ochre: #a3843e; }
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
     background: var(--bg); color: var(--ink);
     font: 17px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     max-width: 40rem; margin: 0 auto;
-    padding: 1rem 1rem 7.5rem; /* room for the capture bar */
+    padding: 0 1rem 9.5rem; /* room for the capture bar */
   }
-  header { padding: .5rem 0 1rem; }
+  nav { display: flex; gap: 1rem; padding: .75rem 0 .25rem; }
+  nav a { color: var(--muted); text-decoration: none; font-size: .95rem; }
+  nav a.here { color: var(--ink); font-weight: 600; }
+  header { padding: .25rem 0 .5rem; }
   header h1 { font-size: 1.15rem; font-weight: 600; }
+  .plan {
+    position: sticky; top: 0; z-index: 1;
+    background: var(--bg); padding: .5rem 0 .75rem;
+    border-bottom: 1px solid var(--line);
+  }
+  .meterbar {
+    display: flex; height: .5rem; border-radius: .25rem; overflow: hidden;
+    background: var(--line);
+  }
+  .meterbar .fill { background: var(--fill); }
+  .meterbar .overfill {
+    background: repeating-linear-gradient(135deg,
+      var(--ochre), var(--ochre) 4px, transparent 4px, transparent 8px);
+  }
+  .planline {
+    display: flex; align-items: center; gap: .75rem; padding-top: .5rem;
+  }
+  .planline p { flex: 1; font-size: .95rem; color: var(--muted); }
+  .planline p.full { color: var(--ochre); }
+  .planline button {
+    min-height: 2.5rem; padding: 0 1rem; font-weight: 600; color: var(--accent);
+  }
   section { margin-bottom: 1.25rem; }
   h2 {
     font-size: .8rem; font-weight: 600; letter-spacing: .08em;
     text-transform: uppercase; color: var(--muted);
-    padding-bottom: .35rem; border-bottom: 1px solid var(--line);
+    padding: 1rem 0 .35rem; border-bottom: 1px solid var(--line);
   }
   ul { list-style: none; }
   li.task {
     display: flex; align-items: center; gap: .5rem;
     padding: .45rem 0; border-bottom: 1px solid var(--line);
   }
-  .title { flex: 1; min-width: 0; overflow-wrap: break-word; }
+  details { flex: 1; min-width: 0; }
+  summary {
+    list-style: none; cursor: pointer; overflow-wrap: break-word;
+  }
+  summary::-webkit-details-marker { display: none; }
+  .domain { color: var(--muted); font-size: .8rem; white-space: nowrap; }
   .dur { color: var(--muted); font-size: .85rem; white-space: nowrap; }
-  li.done .title { text-decoration: line-through; color: var(--muted); }
+  li.done summary, li.done .title { text-decoration: line-through; color: var(--muted); }
   form.act { display: contents; }
   button {
     font: inherit; color: var(--ink); background: var(--card);
@@ -43,48 +74,110 @@
     min-width: 2.75rem; min-height: 2.75rem; cursor: pointer;
   }
   button:active { background: var(--line); }
+  .strip { display: flex; flex-wrap: wrap; gap: .4rem; padding: .5rem 0 .25rem; }
+  .strip form { display: contents; }
+  .strip button {
+    min-height: 2.25rem; min-width: 2.5rem; padding: 0 .6rem;
+    font-size: .9rem; color: var(--muted);
+  }
+  .strip button.cur { color: var(--ink); border-color: var(--muted); }
   .capture {
     position: fixed; bottom: 0; left: 0; right: 0;
     background: var(--bg); border-top: 1px solid var(--line);
     padding: .6rem 1rem calc(.6rem + env(safe-area-inset-bottom));
   }
   .capture .inner { max-width: 40rem; margin: 0 auto; display: grid; gap: .5rem; }
-  .capture input {
+  .capture input[name=title] {
     font: inherit; color: var(--ink); background: var(--card);
     border: 1px solid var(--line); border-radius: .5rem;
     padding: .55rem .75rem; width: 100%;
   }
-  .capture .chips { display: flex; gap: .5rem; }
-  .capture .chips button { flex: 1; color: var(--accent); font-weight: 600; }
+  .chips { display: flex; gap: .5rem; }
+  .chips button { flex: 1; color: var(--accent); font-weight: 600; }
+  .domains { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .domains label {
+    border: 1px solid var(--line); border-radius: 1rem; background: var(--card);
+    padding: .3rem .75rem; font-size: .85rem; color: var(--muted); cursor: pointer;
+  }
+  .domains input { position: absolute; opacity: 0; }
+  .domains label:has(input:checked) { color: var(--ink); border-color: var(--muted); }
+  footer { padding: 1.5rem 0; }
+  footer a { color: var(--muted); font-size: .85rem; text-decoration: none; }
 </style>
 </head>
 <body>
+<nav>
+  <a href="/" {{if .IsToday}}class="here"{{end}}>Today</a>
+  <a href="/tomorrow" {{if not .IsToday}}class="here"{{end}}>Tomorrow</a>
+</nav>
 <header><h1>{{.DateLabel}}</h1></header>
 
-{{range .Segments}}
+<div class="plan">
+  <div class="meterbar">
+    <div class="fill" style="width: {{.Meter.FillPct}}%"></div>
+    <div class="overfill" style="width: {{.Meter.OverPct}}%"></div>
+  </div>
+  <div class="planline">
+    <p {{if .Meter.OverBudget}}class="full"{{end}}>{{.Meter.Statement}}</p>
+    {{if and .IsToday (not .Committed)}}
+    <form method="post" action="/commit"><button>Commit</button></form>
+    {{end}}
+  </div>
+</div>
+
+{{range $seg := .Segments}}
 <section>
-  <h2>{{.Label}}</h2>
+  <h2>{{$seg.Label}}</h2>
   <ul>
-    {{range .Tasks}}
-    {{if eq .State "done"}}
+    {{range $t := $seg.Tasks}}
+    {{if eq $t.State "done"}}
     <li class="task done">
-      <span class="title">{{.Title}}</span>
-      <span class="dur">{{chip .DurationMin}}</span>
+      <span class="title">{{$t.Title}}</span>
+      {{if $t.Domain}}<span class="domain">{{$t.Domain}}</span>{{end}}
+      <span class="dur">{{chip $t.DurationMin}}</span>
     </li>
     {{else}}
     <li class="task">
       <form class="act" method="post" action="/done">
-        <input type="hidden" name="id" value="{{.ID}}">
+        <input type="hidden" name="id" value="{{$t.ID}}">
+        <input type="hidden" name="back" value="{{$.Back}}">
         <button aria-label="Done">✓</button>
       </form>
-      <span class="title">{{.Title}}</span>
-      <span class="dur">{{chip .DurationMin}}</span>
+      <details>
+        <summary>{{$t.Title}}</summary>
+        <div class="strip">
+          <form method="post" action="/duration">
+            <input type="hidden" name="id" value="{{$t.ID}}">
+            <input type="hidden" name="back" value="{{$.Back}}">
+            {{range $c := $.Chips}}
+            <button name="minutes" value="{{$c}}" {{if eq $c $t.DurationMin}}class="cur"{{end}}>{{chip $c}}</button>
+            {{end}}
+          </form>
+          <form method="post" action="/segment">
+            <input type="hidden" name="id" value="{{$t.ID}}">
+            <input type="hidden" name="back" value="{{$.Back}}">
+            {{range $s := $.Segments}}{{if ne $s.Name $t.Segment}}
+            <button name="segment" value="{{$s.Name}}">{{$s.Label}}</button>
+            {{end}}{{end}}
+          </form>
+          <form method="post" action="/move">
+            <input type="hidden" name="id" value="{{$t.ID}}">
+            <input type="hidden" name="back" value="{{$.Back}}">
+            <button name="dir" value="up" aria-label="Move up">↑</button>
+            <button name="dir" value="down" aria-label="Move down">↓</button>
+          </form>
+        </div>
+      </details>
+      {{if $t.Domain}}<span class="domain">{{$t.Domain}}</span>{{end}}
+      <span class="dur">{{chip $t.DurationMin}}</span>
       <form class="act" method="post" action="/defer">
-        <input type="hidden" name="id" value="{{.ID}}">
-        <button aria-label="To tomorrow">→</button>
+        <input type="hidden" name="id" value="{{$t.ID}}">
+        <input type="hidden" name="back" value="{{$.Back}}">
+        <button aria-label="To the next day">→</button>
       </form>
       <form class="act" method="post" action="/kill">
-        <input type="hidden" name="id" value="{{.ID}}">
+        <input type="hidden" name="id" value="{{$t.ID}}">
+        <input type="hidden" name="back" value="{{$.Back}}">
         <button aria-label="Take off the list">✕</button>
       </form>
     </li>
@@ -94,14 +187,23 @@
 </section>
 {{end}}
 
+<footer><a href="/settings">Settings</a></footer>
+
 <form class="capture" method="post" action="/capture">
   <div class="inner">
+    <input type="hidden" name="back" value="{{.Back}}">
     <input name="title" placeholder="Add a task" autocomplete="off" enterkeyhint="done">
+    {{if .Domains}}
+    <div class="domains">
+      {{range .Domains}}
+      <label><input type="radio" name="domain" value="{{.}}">{{.}}</label>
+      {{end}}
+    </div>
+    {{end}}
     <div class="chips">
-      <button name="duration" value="15">15m</button>
-      <button name="duration" value="30">30m</button>
-      <button name="duration" value="60">1h</button>
-      <button name="duration" value="120">2h</button>
+      {{range .Chips}}
+      <button name="duration" value="{{.}}">{{chip .}}</button>
+      {{end}}
     </div>
   </div>
 </form>
